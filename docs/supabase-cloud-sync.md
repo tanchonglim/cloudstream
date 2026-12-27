@@ -8,7 +8,7 @@ per-user settings. No Firebase project or service-role key is needed.
 2. Run [`supabase/schema.sql`](../supabase/schema.sql) in the Supabase SQL
    editor. Row-level security is required: each signed-in user may access only
    their own profile.
-3. Add the project URL and anon/publishable key to the ignored `local.properties`:
+3. Add the project URL and anon/publishable key to the ignored `app/local.properties`:
 
    ```properties
    supabase.url=https://YOUR_PROJECT_REF.supabase.co
