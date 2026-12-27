@@ -1,4 +1,4 @@
-name: Pre-release
+name: Build APK and create pre-release
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - '*.md'
       - '*.json'
       - '**/wcokey.txt'
+  workflow_dispatch:
 
 concurrency:
   group: "pre-release"
@@ -51,11 +52,9 @@ jobs:
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v5
-      with:
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
     - name: Run Gradle
-      run: ./gradlew assemblePrereleaseRelease androidSourcesJar makeJar
+      run: ./gradlew assemblePrereleaseRelease
       env:
         SIGNING_KEY_ALIAS: "key0"
         SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -74,7 +73,4 @@ jobs:
         tag_name: pre-release
         name: Pre-release Build
         prerelease: true
-        files: |
-          app/build/outputs/apk/prerelease/release/*.apk
-          app/build/libs/app-sources.jar
-          app/build/classes.jar
+        files: app/build/outputs/apk/prerelease/release/*.apk
