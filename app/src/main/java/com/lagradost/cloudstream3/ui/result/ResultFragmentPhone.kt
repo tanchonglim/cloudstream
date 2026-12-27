@@ -24,6 +24,7 @@ import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
@@ -108,6 +109,8 @@ import com.lagradost.cloudstream3.utils.txt
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
@@ -438,6 +441,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations
         syncBinding = binding.resultSync
+        binding.fragmentResult.resultWatchOnTv.isGone = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            NearbyTvPlayback.nearbyDevices.collect { devices ->
+                binding.fragmentResult.resultWatchOnTv.isVisible = devices.any { it.linked }
+            }
+        }
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener
         // from view.viewTreeObserver, which is a new one once the view is detached (as it is in

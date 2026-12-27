@@ -23,9 +23,11 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.remote.NearbyTvPlayback
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -87,6 +89,8 @@ import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 private const val TAG = "HomeFragment"
 
@@ -619,6 +623,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         super.onDestroyView()
     }
 
+    override fun onResume() {
+        super.onResume()
+        NearbyTvPlayback.discoverTvs(requireActivity())
+    }
+
     private val apiChangeClickListener = View.OnClickListener { view ->
         view.context.selectHomepage(currentApiName) { api ->
             homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
@@ -690,6 +699,17 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeChangeApi.setOnClickListener(apiChangeClickListener)
             homeSwitchAccount.setOnClickListener {
                 activity?.showAccountSelectLinear()
+            }
+            homeNearbyTv.setOnClickListener {
+                (activity as? androidx.fragment.app.FragmentActivity)?.let(
+                    NearbyTvPlayback::showTvDetails
+                )
+            }
+            homeNearbyTv.isGone = true
+            viewLifecycleOwner.lifecycleScope.launch {
+                NearbyTvPlayback.nearbyDevices.collect { devices ->
+                    homeNearbyTv.isVisible = devices.isNotEmpty()
+                }
             }
 
             val homeMasterAdapter = HomeParentItemAdapterPreview(

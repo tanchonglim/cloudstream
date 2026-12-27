@@ -727,6 +727,7 @@
                                 android:layout_marginEnd="0dp"
                                 android:layout_marginVertical="5dp"
                                 android:text="@string/cloud_sync_watch_on_tv"
+                                android:visibility="gone"
                                 app:icon="@drawable/ic_baseline_tv_24" />
                             <!--<com.google.android.material.button.MaterialButton
                                     android:nextFocusUp="@id/result_play_movie"

@@ -222,6 +222,7 @@ object TvPlaybackReceiver {
                 JSONObject()
                     .put("publicKey", Base64.encodeToString(key.public.encoded, Base64.NO_WRAP))
                     .put("deviceName", Build.MODEL ?: "CloudStream TV")
+                    .put("linked", appContext?.let { SupabaseCloudSync.hasSession(it) } == true)
                     .toString()
             )
         }

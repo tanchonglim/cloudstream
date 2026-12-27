@@ -16,6 +16,8 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.syncproviders.SupabaseCloudSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -35,8 +37,161 @@ import javax.crypto.spec.SecretKeySpec
 object NearbyTvPlayback {
     private const val DISCOVERY_TIMEOUT_MS = 7_000L
 
+    private var discoveryGeneration = 0
+
+    data class TvDevice(
+        val name: String,
+        val host: String,
+        val port: Int,
+        val token: String,
+        val linked: Boolean = false,
+    )
+
+    private val _nearbyDevices = MutableStateFlow<List<TvDevice>>(emptyList())
+    val nearbyDevices = _nearbyDevices.asStateFlow()
+
+    fun discoverTvs(activity: FragmentActivity) {
+        val generation = ++discoveryGeneration
+        val manager = activity.getSystemService(NsdManager::class.java)
+        val handler = Handler(Looper.getMainLooper())
+        var started = false
+        var finished = false
+        lateinit var listener: NsdManager.DiscoveryListener
+
+        fun finish() {
+            if (finished) return
+            finished = true
+            handler.removeCallbacksAndMessages(null)
+            if (started) {
+                try {
+                    manager.stopServiceDiscovery(listener)
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+            }
+        }
+
+        listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) {
+                started = true
+            }
+
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (!serviceInfo.serviceType.trimEnd('.').equals(
+                        TvPlaybackReceiver.SERVICE_TYPE.trimEnd('.'),
+                        ignoreCase = true,
+                    )
+                ) return
+
+                manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        logError(IllegalStateException("Could not resolve TV: $errorCode"))
+                    }
+
+                    override fun onServiceResolved(resolved: NsdServiceInfo) {
+                        if (finished || generation != discoveryGeneration) return
+                        val token = resolved.attributes["token"]?.let {
+                            String(it, StandardCharsets.UTF_8)
+                        } ?: return
+                        val host = resolved.host?.hostAddress ?: return
+                        val device = TvDevice(
+                            name = resolved.serviceName,
+                            host = host,
+                            port = resolved.port,
+                            token = token,
+                        )
+                        updateDevice(device, generation)
+
+                        activity.lifecycleScope.launch {
+                            try {
+                                val info = withContext(Dispatchers.IO) {
+                                    getJson(device, "/v1/info")
+                                }
+                                updateDevice(
+                                    device.copy(
+                                        linked = info.optBoolean("linked"),
+                                    ),
+                                    generation,
+                                )
+                            } catch (t: Throwable) {
+                                logError(t)
+                            }
+                        }
+                    }
+                })
+            }
+
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                if (generation != discoveryGeneration) return
+                _nearbyDevices.value =
+                    _nearbyDevices.value.filterNot { it.name == serviceInfo.serviceName }
+            }
+
+            override fun onDiscoveryStopped(serviceType: String) = Unit
+
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                finished = true
+                handler.removeCallbacksAndMessages(null)
+                try {
+                    manager.stopServiceDiscovery(this)
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+                logError(IllegalStateException("TV discovery failed: $errorCode"))
+            }
+
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                logError(IllegalStateException("Could not stop TV discovery: $errorCode"))
+            }
+        }
+
+        _nearbyDevices.value = emptyList()
+        try {
+            manager.discoverServices(
+                TvPlaybackReceiver.SERVICE_TYPE,
+                NsdManager.PROTOCOL_DNS_SD,
+                listener,
+            )
+            handler.postDelayed({ finish() }, DISCOVERY_TIMEOUT_MS)
+        } catch (t: Throwable) {
+            logError(t)
+        }
+    }
+
+    fun showTvDetails(activity: FragmentActivity) {
+        val devices = nearbyDevices.value
+        if (devices.isEmpty()) return
+
+        fun showDetails(device: TvDevice) {
+            val address = if (device.host.contains(':')) "[${device.host}]" else device.host
+            val linkStatus = activity.getString(
+                if (device.linked) R.string.nearby_tv_linked else R.string.nearby_tv_not_linked
+            )
+            AlertDialog.Builder(activity)
+                .setTitle(device.name)
+                .setMessage(
+                    activity.getString(R.string.nearby_tv_address, address, device.port) +
+                        "\n$linkStatus"
+                )
+                .setPositiveButton(R.string.ok, null)
+                .show()
+        }
+
+        if (devices.size == 1) {
+            showDetails(devices.single())
+        } else {
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.nearby_tv_devices)
+                .setItems(devices.map { it.name }.toTypedArray()) { _, index ->
+                    showDetails(devices[index])
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+    }
+
     fun watchOnTv(activity: FragmentActivity, url: String, apiName: String, title: String) {
-        chooseTv(activity) { device ->
+        chooseLinkedTv(activity) { device ->
             activity.lifecycleScope.launch {
                 try {
                     withContext(Dispatchers.IO) {
@@ -56,6 +211,21 @@ object NearbyTvPlayback {
                     toast(activity, t.message ?: "Could not connect to the TV.")
                 }
             }
+        }
+    }
+
+    private fun chooseLinkedTv(activity: FragmentActivity, onSelected: (TvDevice) -> Unit) {
+        val devices = nearbyDevices.value.filter { it.linked }
+        when (devices.size) {
+            0 -> toast(activity, activity.getString(R.string.nearby_tv_no_linked_devices))
+            1 -> onSelected(devices.single())
+            else -> AlertDialog.Builder(activity)
+                .setTitle(R.string.cloud_sync_watch_on_tv)
+                .setItems(devices.map { it.name }.toTypedArray()) { _, index ->
+                    onSelected(devices[index])
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
         }
     }
 
@@ -325,10 +495,9 @@ object NearbyTvPlayback {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    private data class TvDevice(
-        val name: String,
-        val host: String,
-        val port: Int,
-        val token: String,
-    )
+    private fun updateDevice(device: TvDevice, generation: Int) {
+        if (generation != discoveryGeneration) return
+        _nearbyDevices.value =
+            _nearbyDevices.value.filterNot { it.name == device.name } + device
+    }
 }
