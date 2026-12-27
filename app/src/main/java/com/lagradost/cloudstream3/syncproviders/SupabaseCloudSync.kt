@@ -102,13 +102,13 @@ object SupabaseCloudSync {
     private fun showSignIn(activity: FragmentActivity) {
         val email = EditText(activity).apply {
             hint = activity.getString(R.string.cloud_sync_email)
-            singleLine = true
+            setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                     android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
         val password = EditText(activity).apply {
             hint = activity.getString(R.string.cloud_sync_password)
-            singleLine = true
+            setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
@@ -318,8 +318,9 @@ object SupabaseCloudSync {
                 PluginManager.getPluginPath(context, plugin.internalName, it.url).absolutePath ==
                         plugin.filePath
             } ?: return@mapNotNull null
-            if (!plugin.url.isSafeSyncUrl()) return@mapNotNull null
-            CloudSyncPlugin(plugin.internalName, plugin.url, repo.url)
+            val pluginUrl = plugin.url ?: return@mapNotNull null
+            if (!pluginUrl.isSafeSyncUrl()) return@mapNotNull null
+            CloudSyncPlugin(plugin.internalName, pluginUrl, repo.url)
         }
 
         return CloudSyncProfile(
@@ -448,7 +449,7 @@ object SupabaseCloudSync {
     fun credentialsForPairing(context: Context, password: String): String {
         val session = readSession(context) ?: throw IOException("Sign in on this device first.")
         if (password.isBlank()) throw IOException("Enter your password to link the TV.")
-        JSONObject()
+        return JSONObject()
             .put("email", session.email)
             .put("password", password)
             .toString()
