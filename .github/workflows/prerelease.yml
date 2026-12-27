@@ -65,6 +65,8 @@ jobs:
         MDL_API_KEY: ${{ secrets.MDL_API_KEY }}
         MAL_KEY: ${{ secrets.MAL_KEY }}
         ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
+        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
 
     - name: Create pre-release
       uses: softprops/action-gh-release@v2
